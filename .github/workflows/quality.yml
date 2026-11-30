@@ -26,3 +26,5 @@ jobs:
         run: uv run --locked pre-commit run --all-files --show-diff-on-failure
       - name: Verify Python syntax
         run: uv run --locked python -m compileall -q src
+      - name: Recount reported Orca scores
+        run: python docs/experiments/recount.py
