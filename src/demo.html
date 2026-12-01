@@ -1,0 +1,393 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Детектор морских сигналов</title>
+  <style>
+    :root {
+      color-scheme: light;
+      --paper: #f5f4ee;
+      --card: #fffef9;
+      --ink: #132e32;
+      --muted: #4f6666;
+      --line: #c8d1c9;
+      --teal: #07564e;
+      --dark: #123738;
+      --mint: #a8dfc0;
+      font: 16px/1.5 "DM Sans", "Segoe UI", Arial, sans-serif;
+      color: var(--ink);
+      background: var(--paper);
+    }
+    * { box-sizing: border-box; }
+    [hidden] { display: none !important; }
+    body { margin: 0; }
+    main { max-width: 74rem; margin: auto; padding: 0 clamp(1rem, 4vw, 3rem) 3rem; }
+    header {
+      display: flex; align-items: center; gap: .75rem;
+      min-height: 4.25rem; border-bottom: 1px solid var(--line);
+      font-weight: 650; letter-spacing: .02em;
+    }
+    .mark { display: flex; align-items: center; gap: 3px; height: 1.5rem; }
+    .mark i { width: 3px; height: 8px; background: var(--teal); border-radius: 2px; }
+    .mark i:nth-child(2), .mark i:nth-child(4) { height: 15px; }
+    .mark i:nth-child(3) { height: 23px; }
+    .intro { padding: clamp(1.6rem, 5vw, 3.25rem) 0 1.8rem; }
+    h1, h2, p { margin: 0; }
+    h1 {
+      font: 500 clamp(2.5rem, 5.7vw, 4.8rem)/1.04 "PT Serif", Georgia, serif;
+      letter-spacing: -.055em; text-wrap: balance;
+    }
+    .intro p { margin-top: .85rem; max-width: 46rem; color: var(--muted); font-size: 1.1rem; }
+    h2 { font-size: 1.2rem; line-height: 1.35; }
+    .workspace { display: grid; grid-template-columns: minmax(0, 1.55fr) minmax(17rem, 1fr); gap: 1rem; }
+    .card {
+      min-width: 0; align-self: start; padding: clamp(1rem, 2.5vw, 1.75rem);
+      background: var(--card); border: 1px solid var(--line); border-radius: .8rem;
+    }
+    .section-head { display: flex; align-items: center; justify-content: space-between; gap: 1rem; }
+    .file-hint, .status, .empty, .filename { color: var(--muted); }
+    a { color: var(--teal); text-underline-offset: .16em; }
+    .credit { font-size: .83rem; color: var(--muted); margin: -.3rem 0 .65rem; }
+    .file-hint { font-size: .875rem; }
+    button {
+      appearance: none; font: inherit; font-size: .96rem; font-weight: 650; line-height: 1.2;
+      color: var(--ink); background: transparent; border: 1px solid var(--line);
+      border-radius: .42rem; padding: .66rem 1rem; min-height: 2.75rem; cursor: pointer;
+    }
+    button:hover { background: #edf3ed; border-color: var(--teal); }
+    :focus-visible { outline: 3px solid #b34c07; outline-offset: 3px; }
+    button:disabled { opacity: .55; cursor: default; }
+    .primary { color: white; background: var(--teal); border-color: var(--teal); }
+    .primary:hover:enabled { background: #063f39; color: white; }
+    .primary:disabled { background: #536966; color: white; }
+    .actions { display: flex; gap: .5rem; flex-wrap: wrap; margin: 1rem 0 .8rem; }
+    .drop { outline-offset: 4px; }
+    .drop.over { outline: 3px dashed var(--teal); }
+    .filename { font-size: .92rem; margin-bottom: .6rem; overflow-wrap: anywhere; }
+    .plot {
+      background: var(--dark); color: #d6e7db; border-radius: .45rem;
+      padding: .8rem 1rem .55rem;
+    }
+    canvas { display: block; width: 100%; height: 6.25rem; }
+    .scale { display: flex; justify-content: space-between; min-height: 1.15rem; font-size: .8rem; }
+    .scale, .time, .score { font-variant-numeric: tabular-nums; }
+    audio { display: block; width: 100%; height: 42px; margin: .6rem 0 0; }
+    .run { margin-top: 1rem; }
+    .status { margin-top: .65rem; font-size: .93rem; overflow-wrap: anywhere; }
+    .status:empty { display: none; }
+    .status.error { color: #9b3120; }
+    .empty { padding: 1.1rem 0 .2rem; max-width: 24rem; }
+    .results { width: 100%; border-collapse: collapse; margin-top: 1rem; font-size: .95rem; }
+    .results th { text-align: left; font-size: .81rem; color: var(--muted); font-weight: 650; }
+    .results th, .results td { padding: .45rem .3rem; border-bottom: 1px solid var(--line); }
+    .results th:first-child, .results td:first-child { padding-left: 0; }
+    .results td:last-child { padding-right: 0; text-align: right; }
+    .listen { width: 2.75rem; padding: .35rem; }
+    .results tr.active td { background: #dfefe4; }
+    .csv { margin-top: 1rem; }
+    @media (max-width: 50rem) {
+      .workspace { grid-template-columns: 1fr; }
+      .intro { padding-bottom: 1.35rem; }
+    }
+    @media (max-width: 27rem) {
+      .section-head { align-items: flex-start; flex-direction: column; gap: .25rem; }
+      button { padding-inline: .75rem; }
+      .results { font-size: .89rem; }
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <header>
+      <span class="mark" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>
+      Морская биоакустика
+    </header>
+    <div class="intro">
+      <h1>Детектор морских сигналов</h1>
+      <p><a href="https://huggingface.co/orcasound/orcahello-srkw-detector-v1" target="_blank" rel="noopener">OrcaHello SRKW v1</a>
+        отмечает в записи гидрофона возможные сигналы косаток.
+        Прослушайте фрагмент, чтобы проверить отметку.</p>
+    </div>
+    <div class="workspace">
+      <section class="card drop" id="drop" aria-labelledby="recording-title">
+        <div class="section-head">
+          <h2 id="recording-title">Запись</h2>
+          <span class="file-hint">PCM WAV · моно или стерео · 3–60 с · до 24 МиБ</span>
+        </div>
+        <input type="file" id="file" accept=".wav,.wave,audio/wav,audio/x-wav" hidden>
+        <div class="actions">
+          <button type="button" id="choose">Выбрать WAV</button>
+          <button type="button" id="example">Открыть пример</button>
+        </div>
+        <div class="filename" id="filename">Или перетащите файл сюда</div>
+        <p class="credit" id="credit" hidden>
+          <a href="https://huggingface.co/datasets/DORI-SRKW/orcasound_hackathon2024" target="_blank" rel="noopener">Запись Orcasound, Bush Point</a>
+          · 0–12 с, моно, 20 кГц · <a href="https://creativecommons.org/licenses/by-nc-sa/4.0/" target="_blank" rel="noopener">CC BY-NC-SA 4.0</a>
+        </p>
+        <div class="plot" aria-hidden="true">
+          <canvas id="wave"></canvas>
+          <div class="scale"><span id="left-tick"></span><span id="right-tick"></span></div>
+        </div>
+        <div id="player"></div>
+        <button type="button" class="primary run" id="run" disabled>Найти сигналы</button>
+        <p class="status" id="status" role="status" aria-live="polite"></p>
+      </section>
+      <section class="card" aria-labelledby="result-title">
+        <h2 id="result-title">Найденные интервалы<span id="count"></span></h2>
+        <p class="empty" id="empty">После анализа здесь появятся отметки для прослушивания.</p>
+        <div id="list"></div>
+        <button type="button" class="csv" id="csv" hidden>Скачать CSV</button>
+      </section>
+    </div>
+  </main>
+  <script>
+    "use strict";
+    const byId = id => document.getElementById(id);
+    const picker = byId("file"), plot = byId("wave");
+    const limit = 24 * 1024 * 1024;
+    const state = {version: 0, file: null, url: null, audio: null, controller: null,
+      peaks: null, duration: 0, events: [], active: -1, analysisComplete: false, busy: false};
+    let stopAt = null;
+
+    function time(seconds, detailed = false) {
+      const units = Math.round(seconds * (detailed ? 100 : 1));
+      const whole = detailed ? Math.floor(units / 100) : units;
+      const clock = Math.floor(whole / 60) + ":" + String(whole % 60).padStart(2, "0");
+      return detailed ? clock + "," + String(units % 100).padStart(2, "0") : clock;
+    }
+    function message(text, error = false) {
+      byId("status").textContent = text;
+      byId("status").classList.toggle("error", error);
+    }
+    function paint() {
+      const w = plot.clientWidth, h = plot.clientHeight;
+      if (!w || !h) return;
+      const ratio = window.devicePixelRatio || 1;
+      if (plot.width !== Math.round(w * ratio) || plot.height !== Math.round(h * ratio)) {
+        plot.width = Math.round(w * ratio);
+        plot.height = Math.round(h * ratio);
+      }
+      const ctx = plot.getContext("2d");
+      ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
+      ctx.clearRect(0, 0, w, h);
+      if (state.duration) {
+        state.events.forEach((e, i) => {
+          ctx.fillStyle = i === state.active ? "#547c65" : "#335b53";
+          ctx.fillRect(w * e.start / state.duration, 0, Math.max(2, w * (e.end - e.start) / state.duration), h);
+        });
+      }
+      ctx.strokeStyle = "#50716c";
+      ctx.beginPath();
+      ctx.moveTo(0, h / 2); ctx.lineTo(w, h / 2);
+      for (let i = 0; i <= 10; i++) {
+        const x = i * w / 10;
+        ctx.moveTo(x, h - 5); ctx.lineTo(x, h);
+      }
+      ctx.stroke();
+      if (state.peaks) {
+        ctx.beginPath();
+        ctx.strokeStyle = "#a8dfc0";
+        state.peaks.forEach((value, i) => {
+          const x = i * w / state.peaks.length, height = value * h * .45;
+          ctx.moveTo(x, h / 2 - height); ctx.lineTo(x, h / 2 + height);
+        });
+        ctx.stroke();
+      }
+      if (state.audio && state.duration) {
+        const x = Math.min(w - 1, w * state.audio.currentTime / state.duration);
+        ctx.fillStyle = "#f7bc76"; ctx.fillRect(x, 0, 2, h);
+      }
+      byId("left-tick").textContent = state.duration ? "0:00" : "";
+      byId("right-tick").textContent = state.duration ? time(state.duration, true) : "";
+    }
+    function reset() {
+      state.version++;
+      state.controller?.abort();
+      state.audio?.pause();
+      if (state.audio) { state.audio.removeAttribute("src"); state.audio.load(); }
+      if (state.url) URL.revokeObjectURL(state.url);
+      Object.assign(state, {file: null, audio: null, url: null, controller: null,
+        duration: 0, peaks: null, active: -1, analysisComplete: false, events: [], busy: false});
+      stopAt = null;
+      byId("player").replaceChildren();
+      byId("filename").textContent = "Или перетащите файл сюда";
+      byId("credit").hidden = true;
+      byId("run").disabled = true;
+      byId("run").textContent = "Найти сигналы";
+      message(""); renderEvents(); paint();
+      return state.version;
+    }
+    async function waveform(file, version) {
+      const Offline = window.OfflineAudioContext || window.webkitOfflineAudioContext;
+      if (!Offline) return;
+      try {
+        const bytes = await file.arrayBuffer();
+        if (version !== state.version) return;
+        const decoded = await new Offline(1, 1, 16000).decodeAudioData(bytes);
+        if (version !== state.version) return;
+        const samples = decoded.getChannelData(0);
+        const peaks = new Float32Array(Math.min(samples.length, 720));
+        for (let i = 0; i < samples.length; i++) {
+          const bin = Math.floor(i * peaks.length / samples.length);
+          peaks[bin] = Math.max(peaks[bin], Math.abs(samples[i]));
+        }
+        const max = Math.max(...peaks, .001);
+        state.peaks = peaks.map(peak => peak / max);
+        paint();
+      } catch { /* Native playback and the interval scale can work without waveform decoding. */ }
+    }
+    function selectFile(file, name, version) {
+      if (version !== state.version) return;
+      if (!file.size || file.size > limit) {
+        message(file.size ? "Файл превышает 24 МиБ. Выберите более короткий фрагмент." : "Файл пуст.", true);
+        return;
+      }
+      state.file = file; state.url = URL.createObjectURL(file);
+      byId("filename").textContent = name;
+      const audio = document.createElement("audio");
+      state.audio = audio;
+      audio.controls = true; audio.preload = "metadata"; audio.setAttribute("aria-label", "Прослушать запись");
+      audio.addEventListener("loadedmetadata", () => {
+        if (version !== state.version) return;
+        if (!Number.isFinite(audio.duration) || audio.duration < 2.999999 || audio.duration > 60.000001) {
+          byId("run").disabled = true;
+          message("Выберите фрагмент длительностью от 3 до 60 секунд.", true);
+          return;
+        }
+        state.duration = audio.duration;
+        byId("run").disabled = false;
+        message(""); paint(); waveform(file, version);
+      });
+      audio.addEventListener("error", () => {
+        if (version !== state.version) return;
+        byId("run").disabled = true;
+        message("Браузер не смог прочитать запись. Выберите WAV в формате PCM.", true);
+      });
+      audio.addEventListener("timeupdate", () => {
+        if (version !== state.version) return;
+        if (stopAt !== null && audio.currentTime >= stopAt) {
+          const end = stopAt; stopAt = null;
+          audio.pause(); audio.currentTime = end;
+        }
+        paint();
+      });
+      audio.addEventListener("seeking", () => {
+        if (version !== state.version || stopAt === null) return;
+        const event = state.events[state.active];
+        if (!event || audio.currentTime < event.start - .02 || audio.currentTime > event.end + .02) stopAt = null;
+      });
+      audio.addEventListener("pause", () => {
+        if (version === state.version) stopAt = null;
+      });
+      audio.src = state.url;
+      byId("player").replaceChildren(audio);
+      message("Читаем запись…");
+    }
+    function load(file) { if (file) selectFile(file, file.name, reset()); }
+    byId("choose").onclick = () => picker.click();
+    picker.onchange = () => { load(picker.files[0]); picker.value = ""; };
+    const drop = byId("drop");
+    drop.ondragover = event => { event.preventDefault(); drop.classList.add("over"); };
+    drop.ondragleave = () => drop.classList.remove("over");
+    drop.ondrop = event => {
+      event.preventDefault(); drop.classList.remove("over"); load(event.dataTransfer.files[0]);
+    };
+    byId("example").onclick = async () => {
+      const version = reset();
+      state.controller = new AbortController();
+      message("Загружаем пример…");
+      try {
+        const reply = await fetch("/example.wav", {signal: state.controller.signal});
+        if (!reply.ok) throw new Error();
+        const blob = await reply.blob();
+        selectFile(blob, "Orcasound — Bush Point.wav", version);
+        if (version === state.version && state.file === blob) byId("credit").hidden = false;
+      } catch {
+        if (version === state.version) message("Пример недоступен. Выберите свой WAV или попробуйте ещё раз.", true);
+      }
+    };
+    async function listen(index) {
+      const event = state.events[index], audio = state.audio, version = state.version;
+      state.active = index; stopAt = event.end;
+      audio.currentTime = event.start;
+      byId("list").querySelectorAll("tbody tr").forEach((row, i) => row.classList.toggle("active", i === index));
+      paint();
+      try { await audio.play(); }
+      catch { if (version === state.version) message("Для прослушивания нажмите кнопку воспроизведения в плеере.", true); }
+    }
+    function renderEvents() {
+      const list = byId("list");
+      list.replaceChildren();
+      byId("count").textContent = state.analysisComplete ? " · " + state.events.length : "";
+      byId("csv").hidden = !state.analysisComplete;
+      byId("empty").hidden = state.events.length > 0;
+      byId("empty").textContent = state.analysisComplete ? "Детектор не нашёл подходящих интервалов." :
+        "После анализа здесь появятся отметки для прослушивания.";
+      if (!state.events.length) return;
+      const table = document.createElement("table"); table.className = "results";
+      const header = table.createTHead().insertRow();
+      for (const name of ["Интервал", "Оценка 0–1", "Слушать"]) {
+        const th = document.createElement("th"); th.scope = "col"; th.textContent = name; header.append(th);
+      }
+      const body = table.createTBody();
+      state.events.forEach((event, index) => {
+        const row = body.insertRow(), times = row.insertCell(), score = row.insertCell();
+        times.className = "time"; times.textContent = time(event.start, true) + " – " + time(event.end, true);
+        score.className = "score"; score.textContent = event.score.toLocaleString("ru-RU", {maximumFractionDigits: 3});
+        const play = document.createElement("button");
+        play.type = "button"; play.className = "listen"; play.textContent = "▶";
+        play.setAttribute("aria-label", "Слушать интервал " + times.textContent);
+        play.onclick = () => listen(index); row.insertCell().append(play);
+      });
+      list.append(table);
+    }
+    byId("run").onclick = async () => {
+      if (!state.file || state.busy) return;
+      const version = state.version;
+      state.busy = true; state.controller = new AbortController();
+      if (stopAt !== null) state.audio.pause();
+      stopAt = null; state.active = -1; state.events = []; state.analysisComplete = false;
+      renderEvents(); paint();
+      byId("run").disabled = true; byId("run").textContent = "Идёт анализ…";
+      message("Анализируем запись…");
+      try {
+        const reply = await fetch("/api/detect", {method: "POST", headers: {"Content-Type": "audio/wav"},
+          body: state.file, signal: state.controller.signal});
+        let data;
+        try { data = await reply.json(); } catch { throw new Error("Сервис вернул нечитаемый ответ."); }
+        if (!reply.ok || data?.error) throw new Error(typeof data?.error === "string" ? data.error : "Сервис не смог обработать запись.");
+        if (version !== state.version) return;
+        if (!Number.isFinite(data?.duration) || data.duration <= 0 || !Array.isArray(data.events) ||
+            data.events.some(e => !e || ![e.start, e.end, e.score].every(Number.isFinite) ||
+              e.start < 0 || e.end <= e.start || e.end > data.duration + .001 ||
+              e.score < 0 || e.score > 1)) {
+          throw new Error("Сервис вернул некорректные интервалы.");
+        }
+        state.duration = data.duration;
+        state.events = [...data.events].sort((a, b) => a.start - b.start);
+        state.analysisComplete = true; state.active = -1; stopAt = null;
+        renderEvents(); paint(); message("Анализ завершён. Найдено интервалов: " + state.events.length + ".");
+      } catch (error) {
+        if (version === state.version) message(error instanceof TypeError ? "Не удалось связаться с сервисом. Попробуйте ещё раз." : error.message, true);
+      } finally {
+        if (version === state.version) {
+          state.busy = false; byId("run").disabled = false;
+          byId("run").textContent = "Найти сигналы";
+        }
+      }
+    };
+    byId("csv").onclick = () => {
+      const rows = ["start,end,score", ...state.events.map(e => [e.start, e.end, e.score].join(","))];
+      const url = URL.createObjectURL(new Blob([rows.join("\r\n") + "\r\n"], {type: "text/csv;charset=utf-8"}));
+      const download = document.createElement("a");
+      download.href = url;
+      download.download = byId("filename").textContent.replace(/\.[^.]+$/, "") + "-интервалы.csv";
+      document.body.append(download); download.click(); download.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    };
+    window.addEventListener("resize", paint);
+    paint();
+  </script>
+</body>
+</html>
